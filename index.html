@@ -1,0 +1,1262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Windows 10 React Clone</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+        @import url('https://fonts.cdnfonts.com/s/14896/SegoeUI.woff');
+        
+        @font-face {
+            font-family: 'Segoe UI';
+            src: url('https://fonts.cdnfonts.com/s/14896/SegoeUI.woff') format('woff');
+            font-weight: normal;
+            font-style: normal;
+        }
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: black;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            user-select: none;
+        }
+
+        /* Allow selection only in inputs/textareas */
+        input, textarea, [contenteditable] {
+            user-select: text;
+        }
+
+        .select-none-hard {
+            -webkit-user-select: none !important;
+            -moz-user-select: none !important;
+            -ms-user-select: none !important;
+            user-select: none !important;
+            -webkit-user-drag: none !important;
+        }
+
+        /* Windows 10 Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 12px;
+            height: 12px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #c1c1c1; 
+            border: 2px solid #f1f1f1;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a8a8a8; 
+        }
+
+        .crt-flicker {
+            animation: flicker 0.15s ease-in-out infinite alternate;
+        }
+        @keyframes flicker {
+            0% { opacity: 0.98; }
+            100% { opacity: 1; }
+        }
+
+        .glass-panel {
+            background: rgba(16, 16, 16, 0.85);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+        }
+    </style>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "react": "https://esm.sh/react@18.2.0",
+            "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
+            "lucide-react": "https://esm.sh/lucide-react@0.292.0?deps=react@18.2.0"
+        }
+    }
+    </script>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel" data-type="module">
+        import React, { useState, useEffect, useRef, useMemo } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import * as Lucide from 'lucide-react';
+
+        // --- CONSTANTS & DATA ---
+        const WALLPAPERS = [
+            'https://images.unsplash.com/photo-1617042375876-a13e36732a04?auto=format&fit=crop&w=1920&q=80', // Hero Blue
+            'https://images.unsplash.com/photo-1472214103451-9374bd1c798e?auto=format&fit=crop&w=1920&q=80', // Nature
+            'https://images.unsplash.com/photo-1550684848-fac1c5b4e853?auto=format&fit=crop&w=1920&q=80'  // Abstract
+        ];
+
+        const APPS = [
+            { id: 'edge', title: 'Microsoft Edge', icon: 'Globe', type: 'browser', defaultWidth: 800, defaultHeight: 600 },
+            { id: 'explorer', title: 'File Explorer', icon: 'Folder', type: 'explorer', defaultWidth: 700, defaultHeight: 500 },
+            { id: 'calc', title: 'Calculator', icon: 'Calculator', type: 'calculator', defaultWidth: 320, defaultHeight: 500 },
+            { id: 'settings', title: 'Settings', icon: 'Settings', type: 'settings', defaultWidth: 800, defaultHeight: 600 },
+            { id: 'notepad', title: 'Notepad', icon: 'FileText', type: 'notepad', defaultWidth: 600, defaultHeight: 400 },
+            { id: 'vscode', title: 'VS Code', icon: 'Code', type: 'iframe', url: 'https://stackblitz.com/edit/web-platform?embed=1&hideExplorer=1', defaultWidth: 900, defaultHeight: 600 },
+            { id: 'spotify', title: 'Spotify', icon: 'Music', type: 'iframe', url: 'https://open.spotify.com/embed/playlist/37i9dQZF1DXcBWIGoYBM5M', defaultWidth: 800, defaultHeight: 600 },
+            { id: 'photopea', title: 'Photoshop', icon: 'Image', type: 'iframe', url: 'https://www.photopea.com', defaultWidth: 1000, defaultHeight: 700 }
+        ];
+
+        const DESKTOP_ICONS = [
+            { id: 'bin', title: 'Recycle Bin', icon: 'Trash2', type: 'system' },
+            ...APPS
+        ];
+
+        // --- HELPER COMPONENTS ---
+        const Icon = ({ name, size = 24, className = '', color = 'currentColor' }) => {
+            const LucideIcon = Lucide[name] || Lucide.HelpCircle;
+            return <LucideIcon size={size} className={className} color={color} />;
+        };
+
+        // --- CORE APPLICATION ---
+        const App = () => {
+            const [authStep, setAuthStep] = useState('locked'); // locked, sliding, login, desktop, bsod
+            const [wallpaper, setWallpaper] = useState(WALLPAPERS[0]);
+            const [windows, setWindows] = useState([]);
+            const [activeWindowId, setActiveWindowId] = useState(null);
+            const [topZ, setTopZ] = useState(10);
+            
+            // UI Toggles
+            const [startOpen, setStartOpen] = useState(false);
+            const [actionCenterOpen, setActionCenterOpen] = useState(false);
+            const [calendarOpen, setCalendarOpen] = useState(false);
+            const [contextMenu, setContextMenu] = useState({ visible: false, x: 0, y: 0, type: null, targetId: null });
+            const [quickActions, setQuickActions] = useState({ wifi: true, bluetooth: false, airplane: false, saver: false, night: false, tablet: false });
+
+            // Time State
+            const [time, setTime] = useState(new Date());
+            useEffect(() => {
+                const timer = setInterval(() => setTime(new Date()), 1000);
+                return () => clearInterval(timer);
+            }, []);
+
+            // BSOD Trigger
+            useEffect(() => {
+                const handleKeyDown = (e) => {
+                    if (e.key === 'Delete' && authStep === 'desktop') setAuthStep('bsod');
+                };
+                window.addEventListener('keydown', handleKeyDown);
+                return () => window.removeEventListener('keydown', handleKeyDown);
+            }, [authStep]);
+
+            // Window Management Functions
+            const openApp = (appDef) => {
+                if (appDef.type === 'system') return; // Do nothing for recycle bin right now
+                const existing = windows.find(w => w.appId === appDef.id);
+                setTopZ(prev => prev + 1);
+                
+                if (existing) {
+                    setWindows(ws => ws.map(w => w.id === existing.id ? { ...w, isMinimized: false, zIndex: topZ + 1 } : w));
+                    setActiveWindowId(existing.id);
+                    return;
+                }
+
+                const newWindow = {
+                    id: `win_${Date.now()}`,
+                    appId: appDef.id,
+                    title: appDef.title,
+                    icon: appDef.icon,
+                    type: appDef.type,
+                    url: appDef.url,
+                    isMinimized: false,
+                    isMaximized: false,
+                    zIndex: topZ + 1,
+                    width: appDef.defaultWidth,
+                    height: appDef.defaultHeight,
+                    x: Math.max(0, (window.innerWidth - appDef.defaultWidth) / 2 + (Math.random() * 40 - 20)),
+                    y: Math.max(0, (window.innerHeight - appDef.defaultHeight - 40) / 2 + (Math.random() * 40 - 20)),
+                    data: {} 
+                };
+                setWindows([...windows, newWindow]);
+                setActiveWindowId(newWindow.id);
+            };
+
+            const closeWindow = (id) => setWindows(ws => ws.filter(w => w.id !== id));
+            const toggleMinimize = (id) => {
+                setWindows(ws => ws.map(w => {
+                    if (w.id === id) {
+                        const newMin = !w.isMinimized;
+                        if (!newMin) focusWindow(id);
+                        return { ...w, isMinimized: newMin };
+                    }
+                    return w;
+                }));
+            };
+            const toggleMaximize = (id) => setWindows(ws => ws.map(w => w.id === id ? { ...w, isMaximized: !w.isMaximized } : w));
+            const focusWindow = (id) => {
+                setTopZ(prev => prev + 1);
+                setWindows(ws => ws.map(w => w.id === id ? { ...w, zIndex: topZ + 1 } : w));
+                setActiveWindowId(id);
+                setStartOpen(false);
+                setActionCenterOpen(false);
+                setCalendarOpen(false);
+            };
+
+            const closeAllMenus = () => {
+                setStartOpen(false);
+                setActionCenterOpen(false);
+                setCalendarOpen(false);
+                setContextMenu({ visible: false, x: 0, y: 0, type: null, targetId: null });
+            };
+
+            const handleContextMenu = (e, type, targetId = null) => {
+                e.preventDefault();
+                closeAllMenus();
+                let x = e.clientX;
+                let y = e.clientY;
+                // Simple boundary check
+                if (x + 200 > window.innerWidth) x -= 200;
+                if (y + 300 > window.innerHeight) y -= 300;
+                setContextMenu({ visible: true, x, y, type, targetId });
+            };
+
+            // Screens
+            if (authStep === 'bsod') return <BSODScreen />;
+            if (authStep === 'locked' || authStep === 'sliding') return <LockScreen time={time} step={authStep} setStep={setAuthStep} wallpaper={wallpaper} />;
+            if (authStep === 'login') return <LoginScreen setStep={setAuthStep} wallpaper={wallpaper} />;
+
+            return (
+                <div 
+                    className="w-screen h-screen overflow-hidden relative bg-black bg-cover bg-center select-none-hard"
+                    style={{ backgroundImage: `url(${wallpaper})` }}
+                    onClick={closeAllMenus}
+                    onContextMenu={(e) => handleContextMenu(e, 'desktop')}
+                >
+                    {/* Desktop Area */}
+                    <Desktop 
+                        openApp={openApp} 
+                        handleContextMenu={handleContextMenu} 
+                        desktopIcons={DESKTOP_ICONS} 
+                    />
+
+                    {/* Windows */}
+                    {windows.map(win => (
+                        <WindowFrame 
+                            key={win.id} 
+                            win={win} 
+                            setWindows={setWindows} 
+                            focusWindow={focusWindow}
+                            closeWindow={closeWindow}
+                            toggleMinimize={toggleMinimize}
+                            toggleMaximize={toggleMaximize}
+                            isActive={activeWindowId === win.id}
+                            topZ={topZ}
+                            setWallpaper={setWallpaper}
+                            wallpapers={WALLPAPERS}
+                        />
+                    ))}
+
+                    {/* Overlays */}
+                    {startOpen && <StartMenu apps={APPS} openApp={openApp} />}
+                    {actionCenterOpen && <ActionCenter quickActions={quickActions} setQuickActions={setQuickActions} />}
+                    {calendarOpen && <CalendarFlyout time={time} />}
+                    {contextMenu.visible && <ContextMenu ctx={contextMenu} setContextMenu={setContextMenu} openApp={openApp} setWallpaper={setWallpaper} wallpapers={WALLPAPERS} />}
+
+                    {/* Taskbar */}
+                    <Taskbar 
+                        windows={windows} 
+                        time={time}
+                        startOpen={startOpen}
+                        setStartOpen={setStartOpen}
+                        actionCenterOpen={actionCenterOpen}
+                        setActionCenterOpen={setActionCenterOpen}
+                        calendarOpen={calendarOpen}
+                        setCalendarOpen={setCalendarOpen}
+                        openApp={openApp}
+                        toggleMinimize={toggleMinimize}
+                        activeWindowId={activeWindowId}
+                        handleContextMenu={handleContextMenu}
+                    />
+                </div>
+            );
+        };
+
+        // --- SUB-COMPONENTS ---
+
+        const BSODScreen = () => {
+            const [progress, setProgress] = useState(0);
+            useEffect(() => {
+                const interval = setInterval(() => {
+                    setProgress(p => {
+                        if (p >= 100) {
+                            clearInterval(interval);
+                            window.location.reload();
+                            return 100;
+                        }
+                        return p + Math.floor(Math.random() * 15);
+                    });
+                }, 800);
+                return () => clearInterval(interval);
+            }, []);
+
+            return (
+                <div className="w-screen h-screen bg-[#0078D7] text-white p-24 font-['Segoe_UI'] flex flex-col justify-center cursor-none crt-flicker select-none-hard">
+                    <h1 className="text-9xl mb-8">:(</h1>
+                    <h2 className="text-3xl font-light mb-8 max-w-4xl leading-snug">
+                        Your PC ran into a problem and needs to restart. We're just collecting some error info, and then we'll restart for you.
+                    </h2>
+                    <p className="text-2xl font-light mb-12">{progress}% complete</p>
+                    <div className="flex items-start gap-6">
+                        <div className="w-32 h-32 bg-white flex items-center justify-center text-black font-bold">QR CODE</div>
+                        <div className="text-sm font-light">
+                            <p>For more information about this issue and possible fixes, visit https://windows.com/stopcode</p>
+                            <p className="mt-2">If you call a support person, give them this info:</p>
+                            <p>Stop code: CRITICAL_PROCESS_DIED</p>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const LockScreen = ({ time, step, setStep, wallpaper }) => {
+            const handleUnlock = () => setStep('sliding');
+            const onAnimationEnd = () => { if (step === 'sliding') setStep('login'); };
+
+            return (
+                <div 
+                    className={`w-screen h-screen bg-cover bg-center text-white select-none-hard transition-transform duration-500 ease-in-out ${step === 'sliding' ? '-translate-y-full' : ''}`}
+                    style={{ backgroundImage: `url(${wallpaper})` }}
+                    onClick={handleUnlock}
+                    onKeyDown={handleUnlock}
+                    onTransitionEnd={onAnimationEnd}
+                    tabIndex="0"
+                    autoFocus
+                >
+                    <div className="absolute bottom-24 left-12">
+                        <h1 className="text-8xl font-light tracking-tight">{time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</h1>
+                        <h2 className="text-4xl font-light mt-2">{time.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
+                    </div>
+                    <div className="absolute bottom-8 right-12 flex gap-4 text-white/90">
+                        <Icon name="Wifi" size={24} />
+                        <Icon name="BatteryCharging" size={24} />
+                    </div>
+                </div>
+            );
+        };
+
+        const LoginScreen = ({ setStep, wallpaper }) => {
+            const [password, setPassword] = useState('');
+            const [loading, setLoading] = useState(false);
+            const [error, setError] = useState(false);
+
+            const handleLogin = (e) => {
+                e.preventDefault();
+                setLoading(true);
+                setTimeout(() => {
+                    if (password === '1234') {
+                        setStep('desktop');
+                    } else {
+                        setError(true);
+                        setLoading(false);
+                        setPassword('');
+                        setTimeout(() => setError(false), 500);
+                    }
+                }, 1000);
+            };
+
+            return (
+                <div 
+                    className="w-screen h-screen bg-cover bg-center flex items-center justify-center select-none-hard"
+                    style={{ backgroundImage: `url(${wallpaper})` }}
+                >
+                    <div className="absolute inset-0 bg-black/40 backdrop-blur-md"></div>
+                    <div className="relative z-10 flex flex-col items-center">
+                        <div className="w-48 h-48 rounded-full bg-gray-600 border-4 border-white/20 flex items-center justify-center mb-6 overflow-hidden shadow-2xl">
+                            <Icon name="User" size={80} className="text-white/70" />
+                        </div>
+                        <h2 className="text-4xl text-white mb-6 font-light">Admin</h2>
+                        
+                        {loading ? (
+                            <div className="flex flex-col items-center">
+                                <div className="w-8 h-8 border-4 border-white/20 border-t-white rounded-full animate-spin mb-4"></div>
+                                <span className="text-white text-lg">Welcome</span>
+                            </div>
+                        ) : (
+                            <form onSubmit={handleLogin} className={`relative flex items-center ${error ? 'animate-bounce' : ''}`}>
+                                <input 
+                                    type="password" 
+                                    placeholder="Password (1234)" 
+                                    className="px-4 py-2 w-64 bg-black/50 text-white border border-white/50 focus:border-blue-500 focus:outline-none placeholder-gray-400"
+                                    value={password}
+                                    onChange={(e) => setPassword(e.target.value)}
+                                    autoFocus
+                                />
+                                <button type="submit" className="absolute right-0 w-10 h-full flex items-center justify-center bg-white/20 hover:bg-white/30 text-white transition-colors">
+                                    <Icon name="ArrowRight" size={18} />
+                                </button>
+                            </form>
+                        )}
+                        {error && <p className="text-red-400 mt-4 font-semibold text-shadow">Incorrect password. Try again.</p>}
+                    </div>
+                </div>
+            );
+        };
+
+        const Desktop = ({ openApp, handleContextMenu, desktopIcons }) => {
+            const [selectedId, setSelectedId] = useState(null);
+            const [selectionBox, setSelectionBox] = useState(null);
+            const desktopRef = useRef(null);
+
+            const handleMouseDown = (e) => {
+                if (e.button !== 0) return; // Only left click
+                setSelectedId(null);
+                const rect = desktopRef.current.getBoundingClientRect();
+                setSelectionBox({
+                    startX: e.clientX - rect.left,
+                    startY: e.clientY - rect.top,
+                    x: e.clientX - rect.left,
+                    y: e.clientY - rect.top,
+                    w: 0, h: 0
+                });
+            };
+
+            const handleMouseMove = (e) => {
+                if (!selectionBox) return;
+                const rect = desktopRef.current.getBoundingClientRect();
+                const currentX = e.clientX - rect.left;
+                const currentY = e.clientY - rect.top;
+                
+                setSelectionBox(prev => ({
+                    ...prev,
+                    x: Math.min(prev.startX, currentX),
+                    y: Math.min(prev.startY, currentY),
+                    w: Math.abs(currentX - prev.startX),
+                    h: Math.abs(currentY - prev.startY)
+                }));
+            };
+
+            const handleMouseUp = () => setSelectionBox(null);
+
+            return (
+                <div 
+                    ref={desktopRef}
+                    className="absolute inset-0 outline-none pb-10 flex flex-col flex-wrap content-start p-1 gap-1"
+                    onMouseDown={handleMouseDown}
+                    onMouseMove={handleMouseMove}
+                    onMouseUp={handleMouseUp}
+                    onMouseLeave={handleMouseUp}
+                >
+                    {desktopIcons.map(icon => (
+                        <div 
+                            key={icon.id}
+                            className={`w-20 h-24 flex flex-col items-center justify-center gap-1 rounded border border-transparent hover:bg-white/10 hover:border-white/20 cursor-default ${selectedId === icon.id ? 'bg-white/20 border-white/30' : ''}`}
+                            onClick={(e) => { e.stopPropagation(); setSelectedId(icon.id); }}
+                            onDoubleClick={(e) => { e.stopPropagation(); openApp(icon); }}
+                            onContextMenu={(e) => { e.stopPropagation(); handleContextMenu(e, 'icon', icon.id); setSelectedId(icon.id); }}
+                        >
+                            <img src={`https://ui-avatars.com/api/?name=${icon.icon}&background=random&color=fff&rounded=true&size=40`} alt="" className="hidden" />
+                            <Icon name={icon.icon} size={36} className="text-white drop-shadow-md" color={icon.type === 'system' ? '#a8d5ff' : '#fff'} />
+                            <span className="text-white text-xs text-center leading-tight drop-shadow-md px-1" style={{ textShadow: '1px 1px 2px black' }}>
+                                {icon.title}
+                            </span>
+                        </div>
+                    ))}
+
+                    {/* Selection Box */}
+                    {selectionBox && selectionBox.w > 0 && selectionBox.h > 0 && (
+                        <div 
+                            className="absolute border border-blue-500 bg-blue-500/30 pointer-events-none"
+                            style={{ left: selectionBox.x, top: selectionBox.y, width: selectionBox.w, height: selectionBox.h }}
+                        />
+                    )}
+                </div>
+            );
+        };
+
+        const ContextMenu = ({ ctx, setContextMenu, openApp, setWallpaper, wallpapers }) => {
+            const items = {
+                desktop: [
+                    { label: 'View', icon: 'Eye', action: null },
+                    { label: 'Sort by', icon: 'List', action: null },
+                    { label: 'Refresh', icon: 'RefreshCw', action: () => {
+                        const root = document.getElementById('root');
+                        root.style.opacity = '0.8';
+                        setTimeout(() => root.style.opacity = '1', 100);
+                    }},
+                    { divider: true },
+                    { label: 'New', icon: 'Plus', action: null },
+                    { divider: true },
+                    { label: 'Next desktop background', icon: 'Image', action: () => {
+                        setWallpaper(prev => {
+                            const idx = wallpapers.indexOf(prev);
+                            return wallpapers[(idx + 1) % wallpapers.length];
+                        });
+                    }},
+                    { label: 'Personalize', icon: 'Monitor', action: () => openApp(APPS.find(a => a.id === 'settings')) }
+                ],
+                taskbar: [
+                    { label: 'Task Manager', icon: 'Activity', action: null },
+                    { divider: true },
+                    { label: 'Taskbar settings', icon: 'Settings', action: () => openApp(APPS.find(a => a.id === 'settings')) }
+                ],
+                icon: [
+                    { label: 'Open', icon: 'ExternalLink', action: () => {
+                        const app = DESKTOP_ICONS.find(a => a.id === ctx.targetId);
+                        if(app) openApp(app);
+                    }},
+                    { divider: true },
+                    { label: 'Delete', icon: 'Trash2', action: null }
+                ]
+            };
+
+            const menuList = items[ctx.type] || [];
+
+            return (
+                <div 
+                    className="fixed bg-[#eeeeee] border border-gray-300 shadow-xl py-1 w-64 z-[9999] text-sm text-gray-800"
+                    style={{ left: ctx.x, top: ctx.y }}
+                    onClick={(e) => e.stopPropagation()}
+                >
+                    {menuList.map((item, i) => item.divider ? (
+                        <div key={i} className="h-px bg-gray-300 my-1 mx-2" />
+                    ) : (
+                        <div 
+                            key={i} 
+                            className="flex items-center gap-3 px-6 py-1.5 hover:bg-gray-300 cursor-default"
+                            onClick={() => { if(item.action) item.action(); setContextMenu({ visible: false }); }}
+                        >
+                            {item.icon ? <Icon name={item.icon} size={16} className="text-gray-600" /> : <div className="w-4" />}
+                            <span>{item.label}</span>
+                        </div>
+                    ))}
+                </div>
+            );
+        };
+
+        const Taskbar = ({ windows, time, startOpen, setStartOpen, actionCenterOpen, setActionCenterOpen, calendarOpen, setCalendarOpen, openApp, toggleMinimize, activeWindowId, handleContextMenu }) => {
+            const pinnedApps = APPS.filter(a => ['edge', 'explorer', 'vscode'].includes(a.id));
+            
+            // Combine pinned apps with open apps, keeping unique IDs
+            const taskbarApps = useMemo(() => {
+                const map = new Map();
+                pinnedApps.forEach(app => map.set(app.id, { ...app, isOpen: false }));
+                windows.forEach(win => {
+                    if (map.has(win.appId)) {
+                        map.set(win.appId, { ...map.get(win.appId), isOpen: true, winId: win.id, isMinimized: win.isMinimized });
+                    } else {
+                        map.set(win.appId, { ...APPS.find(a => a.id === win.appId), isOpen: true, winId: win.id, isMinimized: win.isMinimized });
+                    }
+                });
+                return Array.from(map.values());
+            }, [windows]);
+
+            return (
+                <div 
+                    className="absolute bottom-0 w-full h-10 glass-panel z-[100] flex justify-between select-none-hard text-white"
+                    onContextMenu={(e) => handleContextMenu(e, 'taskbar')}
+                >
+                    {/* Left: Start & Search & Apps */}
+                    <div className="flex h-full">
+                        <div 
+                            className={`w-12 h-full flex items-center justify-center hover:bg-white/10 cursor-default ${startOpen ? 'bg-white/10' : ''}`}
+                            onClick={(e) => { e.stopPropagation(); setStartOpen(!startOpen); setActionCenterOpen(false); setCalendarOpen(false); }}
+                        >
+                            <Icon name="LayoutGrid" size={20} className="text-blue-400" />
+                        </div>
+                        
+                        <div className="hidden sm:flex items-center bg-white/10 hover:bg-white/20 h-full px-3 w-64 border-l border-r border-black/20 cursor-text">
+                            <Icon name="Search" size={16} className="mr-2 text-white/70" />
+                            <span className="text-sm text-white/70 font-light">Type here to search</span>
+                        </div>
+
+                        <div className="flex h-full">
+                            {taskbarApps.map(app => {
+                                const isActive = app.winId && app.winId === activeWindowId && !app.isMinimized;
+                                return (
+                                    <div 
+                                        key={app.id} 
+                                        className={`w-12 h-full flex items-center justify-center relative hover:bg-white/10 transition-colors ${isActive ? 'bg-white/10' : ''}`}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            if (app.isOpen) {
+                                                toggleMinimize(app.winId);
+                                            } else {
+                                                openApp(app);
+                                            }
+                                        }}
+                                        title={app.title}
+                                    >
+                                        <Icon name={app.icon} size={20} color={app.id === 'explorer' ? '#fcd34d' : app.id === 'edge' ? '#3b82f6' : 'white'} />
+                                        {app.isOpen && (
+                                            <div className={`absolute bottom-0 left-1/2 -translate-x-1/2 h-[3px] bg-blue-400 transition-all ${isActive ? 'w-full' : 'w-2 rounded-full'}`} />
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>
+
+                    {/* Right: Tray & Clock & Action Center */}
+                    <div className="flex h-full items-center text-xs font-light">
+                        <div className="px-2 hover:bg-white/10 h-full flex items-center gap-2 cursor-default">
+                            <Icon name="ChevronUp" size={16} />
+                        </div>
+                        <div className="px-2 hover:bg-white/10 h-full flex items-center gap-2 cursor-default">
+                            <Icon name="Wifi" size={16} />
+                            <Icon name="Volume2" size={16} />
+                            <Icon name="BatteryCharging" size={16} />
+                        </div>
+                        <div 
+                            className={`px-3 hover:bg-white/10 h-full flex flex-col items-center justify-center cursor-default ${calendarOpen ? 'bg-white/10' : ''}`}
+                            onClick={(e) => { e.stopPropagation(); setCalendarOpen(!calendarOpen); setStartOpen(false); setActionCenterOpen(false); }}
+                        >
+                            <span>{time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                            <span>{time.toLocaleDateString()}</span>
+                        </div>
+                        <div 
+                            className={`w-10 hover:bg-white/10 h-full flex items-center justify-center cursor-default ${actionCenterOpen ? 'bg-white/10' : ''}`}
+                            onClick={(e) => { e.stopPropagation(); setActionCenterOpen(!actionCenterOpen); setStartOpen(false); setCalendarOpen(false); }}
+                        >
+                            <Icon name="MessageSquare" size={18} />
+                        </div>
+                        {/* Show Desktop Strip */}
+                        <div 
+                            className="w-2 h-full border-l border-white/20 hover:bg-white/20 cursor-default"
+                            onClick={(e) => { e.stopPropagation(); /* Minimize all logic could go here */ }}
+                        />
+                    </div>
+                </div>
+            );
+        };
+
+        const StartMenu = ({ apps, openApp }) => {
+            return (
+                <div className="absolute bottom-10 left-0 w-[640px] h-[520px] glass-panel z-[90] flex text-white overflow-hidden shadow-2xl transition-transform duration-200 ease-out translate-y-0">
+                    {/* Sidebar */}
+                    <div className="w-12 hover:w-48 bg-black/40 h-full flex flex-col justify-end py-2 transition-all duration-200 overflow-hidden shrink-0 group">
+                        <div className="flex items-center px-3 py-2 hover:bg-white/10 cursor-pointer" onClick={(e) => e.stopPropagation()}>
+                            <Icon name="User" size={20} className="shrink-0" />
+                            <span className="ml-4 text-sm opacity-0 group-hover:opacity-100 whitespace-nowrap">Admin</span>
+                        </div>
+                        <div className="flex items-center px-3 py-2 hover:bg-white/10 cursor-pointer" onClick={(e) => { e.stopPropagation(); openApp(apps.find(a=>a.id==='settings')); }}>
+                            <Icon name="Settings" size={20} className="shrink-0" />
+                            <span className="ml-4 text-sm opacity-0 group-hover:opacity-100 whitespace-nowrap">Settings</span>
+                        </div>
+                        <div className="flex items-center px-3 py-2 hover:bg-white/10 cursor-pointer" onClick={(e) => { e.stopPropagation(); window.location.reload(); }}>
+                            <Icon name="Power" size={20} className="shrink-0" />
+                            <span className="ml-4 text-sm opacity-0 group-hover:opacity-100 whitespace-nowrap">Power (Restart)</span>
+                        </div>
+                    </div>
+
+                    {/* App List */}
+                    <div className="w-64 h-full overflow-y-auto overflow-x-hidden p-2 custom-scrollbar border-r border-white/10">
+                        <div className="text-xs font-semibold px-2 py-4">A</div>
+                        {apps.sort((a,b) => a.title.localeCompare(b.title)).map(app => (
+                            <div 
+                                key={app.id} 
+                                className="flex items-center gap-3 p-2 hover:bg-white/10 cursor-default"
+                                onClick={(e) => { e.stopPropagation(); openApp(app); }}
+                            >
+                                <Icon name={app.icon} size={24} color={app.id === 'explorer' ? '#fcd34d' : 'white'} />
+                                <span className="text-sm">{app.title}</span>
+                            </div>
+                        ))}
+                    </div>
+
+                    {/* Live Tiles */}
+                    <div className="flex-1 p-6 h-full overflow-y-auto">
+                        <h3 className="text-sm font-semibold mb-4">Productivity</h3>
+                        <div className="grid grid-cols-3 gap-2 mb-8">
+                            <div className="bg-[#0078D7] aspect-square flex flex-col items-center justify-center p-2 hover:outline hover:outline-2 outline-white/50 cursor-default" onClick={() => openApp(apps.find(a=>a.id==='edge'))}>
+                                <Icon name="Globe" size={32} />
+                                <span className="text-xs mt-2 text-center">Edge</span>
+                            </div>
+                            <div className="bg-[#2b2b2b] aspect-square flex flex-col items-center justify-center p-2 hover:outline hover:outline-2 outline-white/50 cursor-default" onClick={() => openApp(apps.find(a=>a.id==='vscode'))}>
+                                <Icon name="Code" size={32} color="#3b82f6" />
+                                <span className="text-xs mt-2">VS Code</span>
+                            </div>
+                            <div className="bg-[#0078D7] aspect-square flex flex-col items-center justify-center p-2 hover:outline hover:outline-2 outline-white/50 cursor-default" onClick={() => openApp(apps.find(a=>a.id==='explorer'))}>
+                                <Icon name="Folder" size={32} color="#fcd34d" />
+                                <span className="text-xs mt-2">Explorer</span>
+                            </div>
+                        </div>
+
+                        <h3 className="text-sm font-semibold mb-4">Entertainment</h3>
+                        <div className="grid grid-cols-3 gap-2">
+                            <div className="bg-[#1DB954] aspect-square flex flex-col items-center justify-center p-2 hover:outline hover:outline-2 outline-white/50 cursor-default" onClick={() => openApp(apps.find(a=>a.id==='spotify'))}>
+                                <Icon name="Music" size={32} />
+                                <span className="text-xs mt-2">Spotify</span>
+                            </div>
+                            <div className="bg-[#2C5C8F] col-span-2 aspect-[2/1] flex items-center justify-center p-2 hover:outline hover:outline-2 outline-white/50 cursor-default" onClick={() => openApp(apps.find(a=>a.id==='photopea'))}>
+                                <Icon name="Image" size={32} className="mr-3" />
+                                <span className="text-sm font-semibold">Photoshop</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const ActionCenter = ({ quickActions, setQuickActions }) => {
+            const toggle = (key) => {
+                setQuickActions(prev => ({ ...prev, [key]: !prev[key] }));
+            };
+
+            const actions = [
+                { id: 'wifi', label: 'Wi-Fi', icon: 'Wifi' },
+                { id: 'bluetooth', label: 'Bluetooth', icon: 'Bluetooth' },
+                { id: 'airplane', label: 'Airplane mode', icon: 'Plane' },
+                { id: 'saver', label: 'Battery saver', icon: 'Battery' },
+                { id: 'night', label: 'Night light', icon: 'Moon' },
+                { id: 'tablet', label: 'Tablet mode', icon: 'Tablet' }
+            ];
+
+            return (
+                <div className="absolute top-0 right-0 w-[360px] h-[calc(100vh-40px)] glass-panel z-[90] flex flex-col text-white shadow-[-5px_0_20px_rgba(0,0,0,0.5)] transition-transform duration-300">
+                    <div className="flex-1 overflow-y-auto p-4 flex flex-col">
+                        <div className="text-xs uppercase font-semibold text-white/70 text-right mb-4">Manage notifications</div>
+                        <div className="flex-1 flex items-center justify-center text-white/50 font-light">
+                            No new notifications
+                        </div>
+                    </div>
+                    
+                    <div className="p-4 border-t border-white/10 bg-black/40">
+                        <div className="grid grid-cols-4 gap-1 mb-4">
+                            {actions.map(act => (
+                                <div 
+                                    key={act.id} 
+                                    className={`aspect-square flex flex-col items-start justify-end p-2 border border-transparent hover:border-white/30 cursor-default transition-colors ${quickActions[act.id] ? 'bg-[#0078D7]' : 'bg-white/10'}`}
+                                    onClick={(e) => { e.stopPropagation(); toggle(act.id); }}
+                                >
+                                    <Icon name={act.icon} size={18} className="mb-auto" />
+                                    <span className="text-[10px] leading-tight">{act.label}</span>
+                                </div>
+                            ))}
+                        </div>
+                        <div className="flex items-center gap-3 px-2">
+                            <Icon name="Sun" size={16} className="text-white/80" />
+                            <input type="range" className="flex-1 h-1 bg-white/30 appearance-none rounded-full [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:bg-blue-500 [&::-webkit-slider-thumb]:rounded-full cursor-pointer" />
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const CalendarFlyout = ({ time }) => {
+            const year = time.getFullYear();
+            const month = time.getMonth();
+            const daysInMonth = new Date(year, month + 1, 0).getDate();
+            const firstDayIndex = new Date(year, month, 1).getDay();
+            
+            const days = Array.from({ length: 42 }, (_, i) => {
+                const dayNum = i - firstDayIndex + 1;
+                return (dayNum > 0 && dayNum <= daysInMonth) ? dayNum : null;
+            });
+
+            return (
+                <div className="absolute bottom-10 right-0 w-[360px] glass-panel z-[90] flex flex-col text-white shadow-[-5px_-5px_20px_rgba(0,0,0,0.3)] p-4 cursor-default">
+                    <div className="mb-6 border-b border-white/10 pb-4">
+                        <h2 className="text-4xl font-light tracking-tight">{time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</h2>
+                        <h3 className="text-sm text-blue-400 mt-1">{time.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</h3>
+                    </div>
+                    
+                    <div>
+                        <div className="flex justify-between items-center font-semibold text-sm mb-4">
+                            <span>{time.toLocaleDateString([], { month: 'long', year: 'numeric' })}</span>
+                            <div className="flex gap-4">
+                                <Icon name="ChevronUp" size={16} />
+                                <Icon name="ChevronDown" size={16} />
+                            </div>
+                        </div>
+                        <div className="grid grid-cols-7 text-center text-xs mb-2 text-white/70">
+                            {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => <div key={d}>{d}</div>)}
+                        </div>
+                        <div className="grid grid-cols-7 text-center text-sm gap-y-1">
+                            {days.map((d, i) => (
+                                <div 
+                                    key={i} 
+                                    className={`p-2 aspect-square flex items-center justify-center hover:bg-white/10 border-2 border-transparent ${d === time.getDate() ? 'bg-blue-600 hover:bg-blue-500 border-blue-400 font-bold' : ''} ${!d ? 'invisible' : ''}`}
+                                >
+                                    {d}
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- WINDOW MANAGER ---
+        const WindowFrame = ({ win, setWindows, focusWindow, closeWindow, toggleMinimize, toggleMaximize, isActive, topZ, setWallpaper, wallpapers }) => {
+            const [isDragging, setIsDragging] = useState(false);
+            const [isResizing, setIsResizing] = useState(false);
+            
+            if (win.isMinimized) return null;
+
+            const handleHeaderMouseDown = (e) => {
+                if (win.isMaximized) return;
+                focusWindow(win.id);
+                setIsDragging(true);
+                const startX = e.clientX;
+                const startY = e.clientY;
+                const initialX = win.x;
+                const initialY = win.y;
+
+                const onMouseMove = (moveEvent) => {
+                    let newY = initialY + (moveEvent.clientY - startY);
+                    if (newY < 0) newY = 0; // Snap assist visual can go here
+                    setWindows(ws => ws.map(w => w.id === win.id ? { ...w, x: initialX + (moveEvent.clientX - startX), y: newY } : w));
+                };
+
+                const onMouseUp = (upEvent) => {
+                    setIsDragging(false);
+                    if (upEvent.clientY <= 0) toggleMaximize(win.id); // Simple snap to top
+                    window.removeEventListener('mousemove', onMouseMove);
+                    window.removeEventListener('mouseup', onMouseUp);
+                };
+
+                window.addEventListener('mousemove', onMouseMove);
+                window.addEventListener('mouseup', onMouseUp);
+            };
+
+            const handleResizeMouseDown = (e, direction) => {
+                e.preventDefault();
+                e.stopPropagation();
+                focusWindow(win.id);
+                setIsResizing(true);
+                const startX = e.clientX;
+                const startY = e.clientY;
+                const initialW = win.width;
+                const initialH = win.height;
+                const initialX = win.x;
+                const initialY = win.y;
+
+                const onMouseMove = (moveEvent) => {
+                    const dx = moveEvent.clientX - startX;
+                    const dy = moveEvent.clientY - startY;
+                    setWindows(ws => ws.map(w => {
+                        if (w.id !== win.id) return w;
+                        let nw = initialW, nh = initialH, nx = initialX, ny = initialY;
+                        
+                        if (direction.includes('e')) nw = Math.max(200, initialW + dx);
+                        if (direction.includes('s')) nh = Math.max(100, initialH + dy);
+                        if (direction.includes('w')) { nw = Math.max(200, initialW - dx); nx = initialX + dx; }
+                        if (direction.includes('n')) { nh = Math.max(100, initialH - dy); ny = initialY + dy; }
+                        
+                        return { ...w, width: nw, height: nh, x: nx, y: ny };
+                    }));
+                };
+
+                const onMouseUp = () => {
+                    setIsResizing(false);
+                    window.removeEventListener('mousemove', onMouseMove);
+                    window.removeEventListener('mouseup', onMouseUp);
+                };
+
+                window.addEventListener('mousemove', onMouseMove);
+                window.addEventListener('mouseup', onMouseUp);
+            };
+
+            const style = win.isMaximized ? {
+                top: 0, left: 0, width: '100vw', height: 'calc(100vh - 40px)', zIndex: win.zIndex
+            } : {
+                top: win.y, left: win.x, width: win.width, height: win.height, zIndex: win.zIndex
+            };
+
+            return (
+                <div 
+                    className={`absolute flex flex-col bg-white overflow-hidden ${win.isMaximized ? '' : `rounded-md shadow-2xl border border-gray-500/50`} ${isActive ? '' : 'opacity-95'}`}
+                    style={style}
+                    onClick={() => focusWindow(win.id)}
+                >
+                    {/* Header */}
+                    <div 
+                        className={`h-8 flex justify-between items-center select-none ${isActive ? 'bg-white' : 'bg-gray-100'} ${win.type === 'calculator' ? 'bg-gray-200' : ''}`}
+                        onMouseDown={handleHeaderMouseDown}
+                        onDoubleClick={() => toggleMaximize(win.id)}
+                    >
+                        <div className="flex items-center px-2 gap-2 overflow-hidden pointer-events-none text-gray-800">
+                            <Icon name={win.icon} size={14} color={win.appId === 'explorer' ? '#f59e0b' : 'currentColor'} />
+                            <span className="text-xs font-medium whitespace-nowrap">{win.title}</span>
+                        </div>
+                        <div className="flex h-full text-gray-700">
+                            <button className="w-12 h-full hover:bg-gray-200 flex items-center justify-center transition-colors" onClick={(e) => { e.stopPropagation(); toggleMinimize(win.id); }}>
+                                <Icon name="Minus" size={16} />
+                            </button>
+                            <button className="w-12 h-full hover:bg-gray-200 flex items-center justify-center transition-colors" onClick={(e) => { e.stopPropagation(); toggleMaximize(win.id); }}>
+                                {win.isMaximized ? <Icon name="Copy" size={14} /> : <Icon name="Square" size={12} />}
+                            </button>
+                            <button className="w-12 h-full hover:bg-red-500 hover:text-white flex items-center justify-center transition-colors" onClick={(e) => { e.stopPropagation(); closeWindow(win.id); }}>
+                                <Icon name="X" size={16} />
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Resize Handles (only if not maximized) */}
+                    {!win.isMaximized && (
+                        <>
+                            <div className="absolute top-0 left-0 right-0 h-1 cursor-ns-resize z-50" onMouseDown={(e) => handleResizeMouseDown(e, 'n')} />
+                            <div className="absolute bottom-0 left-0 right-0 h-1 cursor-ns-resize z-50" onMouseDown={(e) => handleResizeMouseDown(e, 's')} />
+                            <div className="absolute top-0 bottom-0 left-0 w-1 cursor-ew-resize z-50" onMouseDown={(e) => handleResizeMouseDown(e, 'w')} />
+                            <div className="absolute top-0 bottom-0 right-0 w-1 cursor-ew-resize z-50" onMouseDown={(e) => handleResizeMouseDown(e, 'e')} />
+                            <div className="absolute top-0 left-0 w-2 h-2 cursor-nwse-resize z-50" onMouseDown={(e) => handleResizeMouseDown(e, 'nw')} />
+                            <div className="absolute top-0 right-0 w-2 h-2 cursor-nesw-resize z-50" onMouseDown={(e) => handleResizeMouseDown(e, 'ne')} />
+                            <div className="absolute bottom-0 left-0 w-2 h-2 cursor-nesw-resize z-50" onMouseDown={(e) => handleResizeMouseDown(e, 'sw')} />
+                            <div className="absolute bottom-0 right-0 w-2 h-2 cursor-nwse-resize z-50" onMouseDown={(e) => handleResizeMouseDown(e, 'se')} />
+                        </>
+                    )}
+
+                    {/* App Content */}
+                    <div className="flex-1 overflow-hidden relative bg-white">
+                        {win.type === 'browser' && <EdgeBrowser />}
+                        {win.type === 'explorer' && <FileExplorer />}
+                        {win.type === 'calculator' && <Calculator />}
+                        {win.type === 'settings' && <SettingsApp setWallpaper={setWallpaper} wallpapers={wallpapers} />}
+                        {win.type === 'notepad' && <Notepad />}
+                        {win.type === 'iframe' && <iframe src={win.url} className="w-full h-full border-none" title={win.title} sandbox="allow-scripts allow-same-origin allow-forms allow-popups" />}
+                    </div>
+                    {/* Transparent overlay during drag/resize to prevent iframe capturing mouse events */}
+                    {(isDragging || isResizing) && <div className="absolute inset-0 z-[100]" />}
+                </div>
+            );
+        };
+
+        // --- SPECIFIC APPLICATIONS ---
+
+        const EdgeBrowser = () => {
+            const [urlInput, setUrlInput] = useState('google.com');
+            const [currentIframeSrc, setCurrentIframeSrc] = useState('https://www.google.com/search?q=windows+10&igu=1');
+            const [errorMsg, setErrorMsg] = useState('');
+
+            const navigate = (e) => {
+                e?.preventDefault();
+                setErrorMsg('');
+                let target = urlInput.trim();
+                
+                if (target.includes('youtube.com')) {
+                    setErrorMsg('YouTube blocks iframe embedding due to X-Frame-Options.');
+                    setCurrentIframeSrc('');
+                    return;
+                }
+                
+                if (target === 'google.com' || target === 'www.google.com') {
+                    setCurrentIframeSrc('https://www.google.com/search?q=&igu=1');
+                    return;
+                }
+
+                if (!target.startsWith('http')) {
+                    if (target.includes('.') && !target.includes(' ')) {
+                        target = 'https://' + target;
+                    } else {
+                        target = `https://www.google.com/search?q=${encodeURIComponent(target)}&igu=1`;
+                    }
+                }
+                setCurrentIframeSrc(target);
+            };
+
+            return (
+                <div className="flex flex-col h-full bg-[#f3f3f3] text-sm text-gray-800">
+                    <div className="flex items-center gap-2 p-2 border-b border-gray-300 bg-white">
+                        <button className="p-1 hover:bg-gray-200 rounded text-gray-600"><Icon name="ArrowLeft" size={16} /></button>
+                        <button className="p-1 hover:bg-gray-200 rounded text-gray-600"><Icon name="ArrowRight" size={16} /></button>
+                        <button className="p-1 hover:bg-gray-200 rounded text-gray-600" onClick={() => navigate()}><Icon name="RotateCw" size={16} /></button>
+                        <button className="p-1 hover:bg-gray-200 rounded text-gray-600"><Icon name="Home" size={16} /></button>
+                        
+                        <form onSubmit={navigate} className="flex-1 flex items-center bg-gray-100 rounded-full px-3 py-1 border border-transparent focus-within:border-blue-400 focus-within:bg-white transition-colors">
+                            <Icon name="Search" size={14} className="text-gray-400 mr-2" />
+                            <input 
+                                type="text" 
+                                className="w-full bg-transparent outline-none" 
+                                value={urlInput} 
+                                onChange={(e) => setUrlInput(e.target.value)}
+                            />
+                        </form>
+                    </div>
+                    <div className="flex-1 bg-white relative">
+                        {errorMsg ? (
+                            <div className="flex flex-col items-center justify-center h-full p-8 text-center">
+                                <Icon name="AlertTriangle" size={48} className="text-yellow-500 mb-4" />
+                                <h2 className="text-xl font-semibold mb-2">Connection Refused</h2>
+                                <p className="text-gray-600 mb-6">{errorMsg}</p>
+                                <a href={`https://${urlInput}`} target="_blank" className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Open in New Tab</a>
+                            </div>
+                        ) : (
+                            <iframe src={currentIframeSrc} className="w-full h-full border-none" title="Edge Browser" sandbox="allow-scripts allow-same-origin allow-forms" />
+                        )}
+                    </div>
+                </div>
+            );
+        };
+
+        const FileExplorer = () => {
+            return (
+                <div className="flex flex-col h-full bg-white text-sm">
+                    {/* Ribbon */}
+                    <div className="bg-[#f5f6f7] border-b border-gray-300 text-xs">
+                        <div className="flex px-2 pt-1 gap-1">
+                            <div className="px-3 py-1 bg-white border border-gray-300 border-b-transparent -mb-px z-10 text-blue-600">File</div>
+                            <div className="px-3 py-1 hover:bg-gray-200 cursor-default">Home</div>
+                            <div className="px-3 py-1 hover:bg-gray-200 cursor-default">Share</div>
+                            <div className="px-3 py-1 hover:bg-gray-200 cursor-default">View</div>
+                        </div>
+                        <div className="h-16 bg-white border-t border-gray-300 flex items-center px-4 gap-6 text-gray-600">
+                            <div className="flex flex-col items-center gap-1 hover:bg-gray-100 p-1 cursor-default"><Icon name="Copy" size={24} color="#3b82f6" /><span>Copy</span></div>
+                            <div className="flex flex-col items-center gap-1 hover:bg-gray-100 p-1 cursor-default"><Icon name="Clipboard" size={24} color="#eab308" /><span>Paste</span></div>
+                            <div className="flex flex-col items-center gap-1 hover:bg-gray-100 p-1 cursor-default"><Icon name="Scissors" size={24} /><span>Cut</span></div>
+                            <div className="w-px h-12 bg-gray-300"></div>
+                            <div className="flex flex-col items-center gap-1 hover:bg-gray-100 p-1 cursor-default"><Icon name="Trash2" size={24} color="#ef4444" /><span>Delete</span></div>
+                        </div>
+                    </div>
+                    {/* Address bar */}
+                    <div className="flex items-center gap-2 p-2 border-b border-gray-200 bg-white">
+                        <Icon name="ArrowLeft" size={16} className="text-gray-400" />
+                        <Icon name="ArrowRight" size={16} className="text-gray-400" />
+                        <Icon name="ArrowUp" size={16} className="text-gray-600 hover:bg-gray-200 rounded p-1" />
+                        <div className="flex-1 flex items-center border border-gray-300 px-2 py-1 bg-white">
+                            <Icon name="Monitor" size={14} className="text-blue-500 mr-2" />
+                            <span>This PC</span>
+                        </div>
+                        <div className="w-48 border border-gray-300 px-2 py-1 flex items-center bg-white text-gray-400 italic">
+                            Search This PC
+                            <Icon name="Search" size={14} className="ml-auto" />
+                        </div>
+                    </div>
+                    {/* Main content */}
+                    <div className="flex-1 flex overflow-hidden">
+                        {/* Sidebar */}
+                        <div className="w-48 border-r border-gray-200 p-2 overflow-y-auto hidden sm:block">
+                            <div className="flex items-center gap-2 p-1 hover:bg-blue-100/50 cursor-default"><Icon name="Star" size={16} color="#eab308" /> Quick access</div>
+                            <div className="flex items-center gap-2 p-1 hover:bg-blue-100/50 cursor-default"><Icon name="Cloud" size={16} color="#3b82f6" /> OneDrive</div>
+                            <div className="flex items-center gap-2 p-1 bg-blue-100/50 font-semibold cursor-default"><Icon name="Monitor" size={16} color="#3b82f6" /> This PC</div>
+                            <div className="pl-6 text-gray-600">
+                                <div className="flex items-center gap-2 p-1 hover:bg-gray-100 cursor-default"><Icon name="Monitor" size={14} /> Desktop</div>
+                                <div className="flex items-center gap-2 p-1 hover:bg-gray-100 cursor-default"><Icon name="FileText" size={14} /> Documents</div>
+                                <div className="flex items-center gap-2 p-1 hover:bg-gray-100 cursor-default"><Icon name="Download" size={14} /> Downloads</div>
+                                <div className="flex items-center gap-2 p-1 hover:bg-gray-100 cursor-default"><Icon name="Music" size={14} /> Music</div>
+                                <div className="flex items-center gap-2 p-1 hover:bg-gray-100 cursor-default"><Icon name="Image" size={14} /> Pictures</div>
+                                <div className="flex items-center gap-2 p-1 hover:bg-gray-100 cursor-default"><Icon name="HardDrive" size={14} /> Windows (C:)</div>
+                            </div>
+                            <div className="flex items-center gap-2 p-1 hover:bg-blue-100/50 cursor-default mt-2"><Icon name="Globe" size={16} color="#3b82f6" /> Network</div>
+                        </div>
+                        {/* Body */}
+                        <div className="flex-1 p-4 bg-white overflow-y-auto">
+                            <h2 className="text-gray-500 font-semibold mb-2 pb-1 border-b border-gray-200">Devices and drives (1)</h2>
+                            <div className="flex gap-4">
+                                <div className="flex items-start gap-4 p-2 w-64 border border-transparent hover:bg-blue-50 border-blue-200 rounded cursor-default">
+                                    <Icon name="HardDrive" size={40} className="text-gray-600" />
+                                    <div className="flex-1">
+                                        <div className="font-semibold text-gray-800">Windows (C:)</div>
+                                        <div className="w-full h-3 bg-gray-200 border border-gray-300 my-1">
+                                            <div className="w-1/2 h-full bg-blue-500"></div>
+                                        </div>
+                                        <div className="text-xs text-gray-600">450 GB free of 900 GB</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const Calculator = () => {
+            const [display, setDisplay] = useState('0');
+            const [equation, setEquation] = useState('');
+            const [prevVal, setPrevVal] = useState(null);
+            const [op, setOp] = useState(null);
+            const [resetNext, setResetNext] = useState(false);
+
+            const handleNum = (n) => {
+                if (display === '0' || resetNext) {
+                    setDisplay(n);
+                    setResetNext(false);
+                } else {
+                    setDisplay(display + n);
+                }
+            };
+
+            const handleOp = (newOp) => {
+                if (op && !resetNext) calculate();
+                setPrevVal(parseFloat(display));
+                setOp(newOp);
+                setResetNext(true);
+                setEquation(`${display} ${newOp}`);
+            };
+
+            const calculate = () => {
+                if (!op || prevVal === null) return;
+                const current = parseFloat(display);
+                let result = 0;
+                if (op === '+') result = prevVal + current;
+                if (op === '-') result = prevVal - current;
+                if (op === '*') result = prevVal * current;
+                if (op === '/') result = prevVal / current;
+                
+                setDisplay(String(result));
+                setEquation('');
+                setPrevVal(null);
+                setOp(null);
+                setResetNext(true);
+            };
+
+            const clear = () => { setDisplay('0'); setEquation(''); setPrevVal(null); setOp(null); };
+
+            const btnClass = "flex items-center justify-center text-lg font-semibold hover:bg-gray-300 transition-colors border border-transparent";
+            const numClass = "bg-gray-100 hover:bg-gray-200";
+            const opClass = "bg-gray-200 text-gray-800";
+
+            return (
+                <div className="flex flex-col h-full bg-gray-200">
+                    <div className="flex flex-col items-end justify-end p-4 h-32 bg-gray-200">
+                        <div className="text-gray-500 h-6">{equation}</div>
+                        <div className="text-4xl font-semibold overflow-hidden text-right w-full">{display}</div>
+                    </div>
+                    <div className="grid grid-cols-4 grid-rows-6 flex-1 gap-0.5 p-0.5 bg-gray-300">
+                        <button className={`${btnClass} ${opClass}`} onClick={clear}>%</button>
+                        <button className={`${btnClass} ${opClass}`} onClick={clear}>CE</button>
+                        <button className={`${btnClass} ${opClass}`} onClick={clear}>C</button>
+                        <button className={`${btnClass} ${opClass}`} onClick={() => setDisplay(display.slice(0,-1)||'0')}><Icon name="Delete" size={20}/></button>
+                        
+                        <button className={`${btnClass} ${opClass}`}>1/x</button>
+                        <button className={`${btnClass} ${opClass}`}>x²</button>
+                        <button className={`${btnClass} ${opClass}`}>√x</button>
+                        <button className={`${btnClass} ${opClass}`} onClick={() => handleOp('/')}>/</button>
+                        
+                        <button className={`${btnClass} ${numClass}`} onClick={() => handleNum('7')}>7</button>
+                        <button className={`${btnClass} ${numClass}`} onClick={() => handleNum('8')}>8</button>
+                        <button className={`${btnClass} ${numClass}`} onClick={() => handleNum('9')}>9</button>
+                        <button className={`${btnClass} ${opClass}`} onClick={() => handleOp('*')}>X</button>
+                        
+                        <button className={`${btnClass} ${numClass}`} onClick={() => handleNum('4')}>4</button>
+                        <button className={`${btnClass} ${numClass}`} onClick={() => handleNum('5')}>5</button>
+                        <button className={`${btnClass} ${numClass}`} onClick={() => handleNum('6')}>6</button>
+                        <button className={`${btnClass} ${opClass}`} onClick={() => handleOp('-')}>-</button>
+                        
+                        <button className={`${btnClass} ${numClass}`} onClick={() => handleNum('1')}>1</button>
+                        <button className={`${btnClass} ${numClass}`} onClick={() => handleNum('2')}>2</button>
+                        <button className={`${btnClass} ${numClass}`} onClick={() => handleNum('3')}>3</button>
+                        <button className={`${btnClass} ${opClass}`} onClick={() => handleOp('+')}>+</button>
+                        
+                        <button className={`${btnClass} ${numClass}`}>+/-</button>
+                        <button className={`${btnClass} ${numClass}`} onClick={() => handleNum('0')}>0</button>
+                        <button className={`${btnClass} ${numClass}`} onClick={() => handleNum('.')}>.</button>
+                        <button className={`${btnClass} bg-blue-500 text-white hover:bg-blue-600`} onClick={calculate}>=</button>
+                    </div>
+                </div>
+            );
+        };
+
+        const SettingsApp = ({ setWallpaper, wallpapers }) => {
+            const [customUrl, setCustomUrl] = useState('');
+            const categories = [
+                { icon: 'Monitor', name: 'System', desc: 'Display, sound, notifications, power' },
+                { icon: 'Smartphone', name: 'Devices', desc: 'Bluetooth, printers, mouse' },
+                { icon: 'Phone', name: 'Phone', desc: 'Link your Android, iPhone' },
+                { icon: 'Globe', name: 'Network & Internet', desc: 'Wi-Fi, airplane mode, VPN' },
+                { icon: 'Image', name: 'Personalization', desc: 'Background, lock screen, colors', active: true },
+                { icon: 'Grid', name: 'Apps', desc: 'Uninstall, defaults, optional features' },
+                { icon: 'User', name: 'Accounts', desc: 'Your accounts, email, sync, work, family' },
+                { icon: 'Clock', name: 'Time & Language', desc: 'Speech, region, date' },
+                { icon: 'Gamepad2', name: 'Gaming', desc: 'Game bar, captures, broadcasting' },
+                { icon: 'RefreshCw', name: 'Update & Security', desc: 'Windows Update, recovery, backup' }
+            ];
+
+            return (
+                <div className="flex h-full bg-[#f3f3f3] text-sm">
+                    {/* Settings Sidebar */}
+                    <div className="w-64 bg-white border-r border-gray-300 h-full p-2 hidden md:block">
+                        <div className="font-semibold text-lg px-2 mb-4">Settings</div>
+                        <div className="space-y-1">
+                            {['Background', 'Colors', 'Lock screen', 'Themes', 'Fonts', 'Start', 'Taskbar'].map((item, i) => (
+                                <div key={i} className={`p-2 pl-4 flex items-center gap-2 cursor-pointer ${i===0 ? 'bg-gray-200 border-l-4 border-blue-500' : 'hover:bg-gray-100'}`}>
+                                    {item}
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                    {/* Settings Content */}
+                    <div className="flex-1 p-8 bg-white overflow-y-auto">
+                        <h1 className="text-2xl font-light mb-8">Background</h1>
+                        
+                        <div className="mb-8">
+                            <label className="block text-gray-700 font-semibold mb-2">Background</label>
+                            <select className="border border-gray-400 p-2 w-64 bg-white outline-none focus:border-blue-500">
+                                <option>Picture</option>
+                                <option>Solid color</option>
+                                <option>Slideshow</option>
+                            </select>
+                        </div>
+
+                        <div className="mb-8">
+                            <label className="block text-gray-700 font-semibold mb-2">Choose your picture</label>
+                            <div className="flex gap-2 flex-wrap">
+                                {wallpapers.map((url, i) => (
+                                    <img 
+                                        key={i} 
+                                        src={url} 
+                                        alt="Wallpaper preset" 
+                                        className="w-24 h-16 object-cover cursor-pointer hover:border-2 hover:border-blue-500"
+                                        onClick={() => setWallpaper(url)}
+                                    />
+                                ))}
+                            </div>
+                        </div>
+
+                        <div>
+                            <label className="block text-gray-700 font-semibold mb-2">Custom Image URL</label>
+                            <div className="flex gap-2">
+                                <input 
+                                    type="text" 
+                                    className="border border-gray-400 p-2 flex-1 max-w-md outline-none focus:border-blue-500" 
+                                    placeholder="https://..."
+                                    value={customUrl}
+                                    onChange={(e) => setCustomUrl(e.target.value)}
+                                />
+                                <button 
+                                    className="bg-gray-200 hover:bg-gray-300 px-4 py-2 border border-gray-400"
+                                    onClick={() => { if(customUrl) setWallpaper(customUrl); }}
+                                >
+                                    Browse
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const Notepad = () => {
+            const [text, setText] = useState('');
+            const lines = text.split('\n').length;
+            const cols = text.length - (text.lastIndexOf('\n') + 1) + 1;
+
+            return (
+                <div className="flex flex-col h-full bg-white">
+                    <div className="bg-white border-b border-gray-200 flex text-xs">
+                        {['File', 'Edit', 'Format', 'View', 'Help'].map(m => (
+                            <div key={m} className="px-2 py-1 hover:bg-blue-100 cursor-default">{m}</div>
+                        ))}
+                    </div>
+                    <textarea 
+                        className="flex-1 w-full p-2 outline-none resize-none font-['Consolas','Courier_New',monospace] text-sm"
+                        value={text}
+                        onChange={(e) => setText(e.target.value)}
+                        autoFocus
+                        spellCheck="false"
+                    />
+                    <div className="h-6 bg-[#f0f0f0] border-t border-gray-300 flex items-center justify-end px-4 text-xs text-gray-600 gap-8">
+                        <span>Ln {lines}, Col {cols}</span>
+                        <span>100%</span>
+                        <span>Windows (CRLF)</span>
+                        <span>UTF-8</span>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- RENDER ---
+        const root = createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
